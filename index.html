@@ -39,6 +39,17 @@
 </div></main></div>
 <div class="modal" id="vehicleModal"><div class="modal-card"><div class="modal-head"><h2>Add vehicle record</h2><button class="close" id="closeModal">✕</button></div><form id="vehicleForm"><div class="form-grid"><div class="field"><label>Vehicle registration *</label><input name="registration" required placeholder="e.g. KBC 123A"></div><div class="field"><label>Insurance claim number *</label><input name="claim" required placeholder="Claim reference"></div><div class="field"><label>Make *</label><input name="make" required placeholder="Toyota"></div><div class="field"><label>Model *</label><input name="model" required placeholder="Hilux"></div><div class="field"><label>Assessment reference</label><input name="assessment" placeholder="Assessment ID"></div><div class="field"><label>Vehicle colour</label><input name="colour" placeholder="White"></div><div class="field"><label>Inspection stage</label><select name="stage"><option>Awaiting inspection</option><option>Initial assessment</option><option>At towing yard</option><option>At salvage yard</option><option>Pre-auction</option></select></div><div class="field"><label>Inspector / assessor</label><input name="inspector" placeholder="Name or staff ID"></div><div class="field full"><label>Initial condition notes</label><textarea name="notes" rows="2" placeholder="Visible condition at first recording…"></textarea></div></div><div style="display:flex;justify-content:flex-end;gap:8px;margin-top:17px"><button type="button" class="btn" id="cancelModal">Cancel</button><button class="btn primary" type="submit">Save vehicle record</button></div></form></div></div>
 <div class="toast" id="toast"></div>
+<div id="sgAuthGate" style="position:fixed;inset:0;background:#06152deF;z-index:100;display:flex;align-items:center;justify-content:center;padding:18px">
+ <div style="background:white;width:min(440px,100%);border-radius:16px;padding:25px;box-shadow:0 20px 60px #0005">
+  <div style="text-align:center;margin-bottom:18px"><div style="font-size:34px">🚘</div><h2 style="margin:8px 0;color:#092957">SalvageGuard <span style="color:#d99c00">AI</span></h2><p style="font-size:13px;color:#64748b">Secure workspace sign in</p></div>
+  <div id="sgAuthMessage" style="font-size:12px;color:#b42332;margin:8px 0"></div>
+  <label style="display:block;font-size:12px;font-weight:700;margin:10px 0 5px">Email</label><input id="sgEmail" type="email" autocomplete="email" style="width:100%;padding:12px;border:1px solid #cbd7e6;border-radius:8px">
+  <label style="display:block;font-size:12px;font-weight:700;margin:12px 0 5px">Password</label><input id="sgPassword" type="password" autocomplete="current-password" style="width:100%;padding:12px;border:1px solid #cbd7e6;border-radius:8px">
+  <button id="sgSignIn" style="width:100%;margin-top:16px;padding:12px;background:#0758d8;color:white;border:0;border-radius:8px;font-weight:700">Sign in</button>
+  <button id="sgSignUp" style="width:100%;margin-top:8px;padding:12px;background:#fff;border:1px solid #cbd7e6;border-radius:8px;font-weight:700;color:#17345e">Create account</button>
+  <p style="font-size:10px;color:#75849a;line-height:1.5;margin-top:14px">Your vehicle records are stored in the Garage Operations Supabase project and isolated by your signed-in user account. If email confirmation is enabled, confirm your email before signing in.</p>
+ </div>
+</div>
 <script>
 const KEY='salvageguardai_demo_v1';let records=load();let selectedId=null;let stagedPhotos={};
 const angles=['Front','Rear','Left side','Right side','Interior','Engine bay','Dashboard','Odometer'];
@@ -80,4 +91,63 @@ document.getElementById('clearData').onclick=()=>{if(confirm('Delete all Salvage
 document.getElementById('printReport').onclick=()=>{showPage('reports');window.print()};document.getElementById('printFull').onclick=()=>window.print();document.getElementById('shareReport').onclick=async()=>{let r=records.find(x=>x.id===selectedId);if(!r){toast('Add a vehicle first.');return}let txt='SalvageGuard vehicle record\nRegistration: '+r.registration+'\nClaim: '+r.claim+'\nVehicle: '+r.make+' '+r.model+'\nStage: '+r.stage+'\nRecord ID: '+r.id+'\nNote: This is a local prototype record, not a verified public share link.';try{if(navigator.share)await navigator.share({title:'Vehicle inspection record',text:txt});else{await navigator.clipboard.writeText(txt);toast('Record summary copied.')}}catch{}};
 render();
 </script>
-</body></html>
+
+<script type="module">
+import { salvageSupabase } from './supabase-client.js';
+const gate=document.getElementById('sgAuthGate'), msg=document.getElementById('sgAuthMessage');
+const email=()=>document.getElementById('sgEmail').value.trim();
+const password=()=>document.getElementById('sgPassword').value;
+const say=s=>{msg.textContent=s};
+let cloudReady=false, syncing=false;
+const localKey='salvageguardai_demo_v1', mapKey='sg_cloud_vehicle_map_v1';
+const cloudMap=()=>{try{return JSON.parse(localStorage.getItem(mapKey)||'{}')}catch{return{}}};
+async function logEvent(type,entity,id,details={}){try{await salvageSupabase.from('sg_audit_events').insert({event_type:type,entity_type:entity,entity_id:id,event_details:details})}catch(e){console.warn('Audit event not saved',e.message)}}
+async function syncLocal(){
+ if(!cloudReady||syncing)return; syncing=true;
+ try{
+  const rows=JSON.parse(localStorage.getItem(localKey)||'[]'), map=cloudMap();
+  for(const r of rows){
+   const payload={registration:r.registration,claim_number:r.claim,make:r.make,model:r.model,assessment_reference:r.assessment||null,colour:r.colour||null,inspection_stage:r.stage||'Awaiting inspection',inspector:r.inspector||null,condition_notes:r.notes||null};
+   const {error}=await salvageSupabase.from('sg_vehicles').upsert(payload,{onConflict:'user_id,registration,claim_number'});
+   if(error)throw error;
+   const {data,error:readErr}=await salvageSupabase.from('sg_vehicles').select('id').eq('registration',r.registration).eq('claim_number',r.claim).single();
+   if(readErr)throw readErr;
+   if(data)map[r.id]=data.id;
+  }
+  localStorage.setItem(mapKey,JSON.stringify(map));
+ }catch(e){say('Cloud save issue: '+e.message);console.error(e)}finally{syncing=false}
+}
+async function loadCloud(){
+ say('Loading your secure vehicle records…');
+ const {data,error}=await salvageSupabase.from('sg_vehicles').select('*').order('created_at',{ascending:false});
+ if(error){say('Database connection failed: '+error.message+' — check that the SalvageGuard SQL script ran successfully.');return false}
+ const {data:sessionData}=await salvageSupabase.auth.getSession();
+ const owner=sessionData.session.user.id;
+ const cloudRows=(data||[]).map(r=>({id:r.id,registration:r.registration,claim:r.claim_number,make:r.make,model:r.model,assessment:r.assessment_reference||'',colour:r.colour||'',stage:r.inspection_stage,inspector:r.inspector||'',notes:r.condition_notes||'',created:r.created_at,photos:{},comparison:'',flagged:false,inspected:false}));
+ localStorage.setItem(localKey,JSON.stringify(cloudRows));
+ localStorage.setItem(mapKey,JSON.stringify(Object.fromEntries(cloudRows.map(r=>[r.id,r.id]))));
+ cloudReady=true;gate.style.display='none';location.reload();return true;
+}
+document.getElementById('sgSignIn').onclick=async()=>{
+ if(!email()||!password())return say('Enter your email and password.');
+ say('Signing in…');
+ const {error}=await salvageSupabase.auth.signInWithPassword({email:email(),password:password()});
+ if(error)return say(error.message);
+ await loadCloud();
+};
+document.getElementById('sgSignUp').onclick=async()=>{
+ if(!email()||password().length<6)return say('Enter a valid email and a password with at least 6 characters.');
+ say('Creating your account…');
+ const {data,error}=await salvageSupabase.auth.signUp({email:email(),password:password()});
+ if(error)return say(error.message);
+ if(!data.session)return say('Account created. Check your email for a confirmation link, then return here and sign in.');
+ await loadCloud();
+};
+const {data:{session}}=await salvageSupabase.auth.getSession();
+if(session){await loadCloud()}else{gate.style.display='flex'}
+salvageSupabase.auth.onAuthStateChange((_event,session)=>{if(!session){cloudReady=false;gate.style.display='flex'}});
+const originalSet=localStorage.setItem.bind(localStorage);
+localStorage.setItem=function(k,v){originalSet(k,v);if(k===localKey&&cloudReady)syncLocal()};
+const profile=document.querySelector('.profile');
+if(profile){profile.style.cursor='pointer';profile.title='Click to sign out';profile.addEventListener('click',async()=>{if(confirm('Sign out of SalvageGuard?'))await salvageSupabase.auth.signOut()})}
+</script></body></html>
