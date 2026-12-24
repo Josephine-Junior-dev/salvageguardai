@@ -93,8 +93,15 @@ render();
 </script>
 
 <script src="./config.js"></script>
-<script type="module">
-import { salvageSupabase } from './supabase-client.js';
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script>
+const cfg=window.SALVAGEGUARD_SUPABASE;
+if(!window.supabase || !cfg){
+ const m=document.getElementById("sgAuthMessage");
+ if(m)m.textContent="Login service could not load. Check your internet connection and refresh.";
+ throw new Error("Supabase browser library or configuration failed to load.");
+}
+const salvageSupabase=window.supabase.createClient(cfg.url,cfg.anonKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
 const gate=document.getElementById('sgAuthGate'), msg=document.getElementById('sgAuthMessage');
 const email=()=>document.getElementById('sgEmail').value.trim();
 const password=()=>document.getElementById('sgPassword').value;
