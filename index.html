@@ -126,7 +126,7 @@ async function loadCloud(){
  const cloudRows=(data||[]).map(r=>({id:r.id,registration:r.registration,claim:r.claim_number,make:r.make,model:r.model,assessment:r.assessment_reference||'',colour:r.colour||'',stage:r.inspection_stage,inspector:r.inspector||'',notes:r.condition_notes||'',created:r.created_at,photos:{},comparison:'',flagged:false,inspected:false}));
  localStorage.setItem(localKey,JSON.stringify(cloudRows));
  localStorage.setItem(mapKey,JSON.stringify(Object.fromEntries(cloudRows.map(r=>[r.id,r.id]))));
- cloudReady=true;gate.style.display='none';location.reload();return true;
+ cloudReady=true;gate.style.display='none';if(sessionStorage.getItem('sg_cloud_bootstrap')!=='done'){sessionStorage.setItem('sg_cloud_bootstrap','done');location.reload()}return true;
 }
 document.getElementById('sgSignIn').onclick=async()=>{
  if(!email()||!password())return say('Enter your email and password.');
@@ -145,7 +145,7 @@ document.getElementById('sgSignUp').onclick=async()=>{
 };
 const {data:{session}}=await salvageSupabase.auth.getSession();
 if(session){await loadCloud()}else{gate.style.display='flex'}
-salvageSupabase.auth.onAuthStateChange((_event,session)=>{if(!session){cloudReady=false;gate.style.display='flex'}});
+salvageSupabase.auth.onAuthStateChange((_event,session)=>{if(!session){cloudReady=false;sessionStorage.removeItem('sg_cloud_bootstrap');gate.style.display='flex'}});
 const originalSet=localStorage.setItem.bind(localStorage);
 localStorage.setItem=function(k,v){originalSet(k,v);if(k===localKey&&cloudReady)syncLocal()};
 const profile=document.querySelector('.profile');
