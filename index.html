@@ -92,6 +92,7 @@ document.getElementById('printReport').onclick=()=>{showPage('reports');window.p
 render();
 </script>
 
+<script src="./config.js"></script>
 <script type="module">
 import { salvageSupabase } from './supabase-client.js';
 const gate=document.getElementById('sgAuthGate'), msg=document.getElementById('sgAuthMessage');
@@ -143,8 +144,8 @@ document.getElementById('sgSignUp').onclick=async()=>{
  if(!data.session)return say('Account created. Check your email for a confirmation link, then return here and sign in.');
  await loadCloud();
 };
-const {data:{session}}=await salvageSupabase.auth.getSession();
-if(session){await loadCloud()}else{gate.style.display='flex'}
+// Always show the sign-in screen first. A saved session must not bypass the login screen.
+ gate.style.display='flex';
 salvageSupabase.auth.onAuthStateChange((_event,session)=>{if(!session){cloudReady=false;sessionStorage.removeItem('sg_cloud_bootstrap');gate.style.display='flex'}});
 const originalSet=localStorage.setItem.bind(localStorage);
 localStorage.setItem=function(k,v){originalSet(k,v);if(k===localKey&&cloudReady)syncLocal()};
